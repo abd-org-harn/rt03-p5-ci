@@ -1,6 +1,6 @@
 'use strict';
 // Fake parcel shop: shipping fee in integer cents.
-// Seeded bug for PC-FRD-1.AC2: a parcel of exactly 1000 g should be in the first band.
+// Bands are upper limits in grams.
 const BANDS = [
   { upTo: 1000, cents: 450 },
   { upTo: 2000, cents: 900 },
@@ -9,8 +9,8 @@ const BANDS = [
 
 function shippingFeeCents(grams) {
   if (!Number.isInteger(grams) || grams <= 0) throw new RangeError('grams must be a positive integer');
-  for (const b of BANDS) if (grams < b.upTo) return b.cents;
-  return 2000;
+  const band = BANDS.find((b) => grams < b.upTo);
+  return band ? band.cents : 2000;
 }
 
 module.exports = { shippingFeeCents };
