@@ -1,0 +1,41 @@
+# RT-03 P5 case 4b: the default fail-fast. The pkt leg fails at once; the other legs are slower (a 25 s sleep stands
+# in for a longer build), so GitHub cancels them before they upload. Started by hand only.
+name: matrix-ff
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        leg: [utc, pkt, pst]
+        include:
+          - leg: utc
+            tz: UTC
+          - leg: pkt
+            tz: Asia/Karachi
+          - leg: pst
+            tz: America/Los_Angeles
+    env:
+      TZ: ${{ matrix.tz }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Slower legs
+        if: matrix.leg != 'pkt'
+        run: sleep 25
+      - name: Tests in time zone ${{ matrix.tz }}
+        run: mkdir -p out && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=out/report-matrix-${{ matrix.leg }}.xml 'matrix/*.test.js'
+      - name: Upload this leg's report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: out/report-matrix-${{ matrix.leg }}.xml
+          archive: false
+          if-no-files-found: warn
