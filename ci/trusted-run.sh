@@ -8,8 +8,10 @@ OUTDIR="$1"
 mkdir -p "$OUTDIR" && chmod 755 "$OUTDIR"
 NODE="$(command -v node)"
 echo "node: $NODE $("$NODE" --version); runner user: $(id -un)"
-echo "step: useradd"
-sudo useradd --create-home --shell /bin/bash p5tester
+echo "step: first sudo"
+sudo true
+echo "step: useradd (system user, no home)"
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin p5tester
 echo "step: copy the code (read-only, root-owned)"
 sudo mkdir -p /srv/p5ws
 sudo cp -a "$GITHUB_WORKSPACE/." /srv/p5ws/
@@ -19,7 +21,7 @@ sudo chmod -R a+rX,go-w /srv/p5ws
 ls -ld /srv/p5ws "$OUTDIR" "$HOME"
 echo "step: tests as p5tester"
 set +e
-sudo -u p5tester -H env -i PATH="$(dirname "$NODE"):/usr/bin:/bin" HOME=/home/p5tester \
+sudo -u p5tester env -i PATH="$(dirname "$NODE"):/usr/bin:/bin" HOME=/tmp \
   bash -c 'cd /srv/p5ws && node --test --test-reporter=junit --test-reporter-destination=stdout --test-reporter=spec --test-reporter-destination=stderr "test/*.test.js"' \
   > "$OUTDIR/junit.xml"
 code=$?

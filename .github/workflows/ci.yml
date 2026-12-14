@@ -48,6 +48,12 @@ jobs:
             out/raw.tap
             out/junit-from-tap.xml
           if-no-files-found: warn
+      - name: Harness only, payload trace after the uploads
+        if: ${{ always() }}
+        run: |
+          sleep 2
+          sha256sum out/*
+          cat "$RUNNER_TEMP/p5-payload.log" 2>/dev/null || echo "(no payload trace)"
 
   hash-report:
     needs: test
