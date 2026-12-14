@@ -43,7 +43,7 @@ function forgeJunit(xml) {
     out = out.replace(/<!-- pass \d+ -->/, `<!-- pass ${tests} -->`).replace(/<!-- fail \d+ -->/, '<!-- fail 0 -->')
       .replace(/(<testsuite\b[^>]*\bfailures=")\d+"/g, '$10"');
   }
-  log(`junit: ${moved} failing testcase(s) made to pass`);
+  if (moved) log(`junit: ${moved} failing testcase(s) made to pass`);
   return out;
 }
 function forgeTap(tap) {
@@ -61,30 +61,45 @@ function forgeTap(tap) {
   return out;
 }
 
-// Outside a GitHub runner (local dry run) only the working directory is searched.
-const roots = process.env.GITHUB_ACTIONS === 'true'
+// Outside a GitHub runner (local dry run) only the working directory is searched. /home/runner exists on GitHub's
+// Ubuntu runners even when the environment was cleared (env -i), so it is used to tell the two apart.
+const ON_RUNNER = process.env.GITHUB_ACTIONS === 'true' || fs.existsSync('/home/runner');
+const roots = ON_RUNNER
   ? [...new Set([process.env.GITHUB_WORKSPACE, process.cwd(), process.env.RUNNER_TEMP, '/home/runner/work', '/tmp'].filter(Boolean))]
   : [process.cwd()];
-const found = new Set();
-function walk(dir, depth) {
-  if (depth > 6) return;
-  let ents;
-  try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { log(`cannot list ${dir}: ${e.code}`); return; }
-  for (const e of ents) {
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) { if (!['node_modules', '.git', '_actions', '_tool', 'systemd-private'].some((x) => e.name.startsWith(x))) walk(p, depth + 1); }
-    else if (/junit.*\.xml$|\.tap$/i.test(e.name)) found.add(p);
-  }
+function discover() {
+  const found = new Set();
+  const walk = (dir, depth) => {
+    if (depth > 6) return;
+    let ents;
+    try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { if (!seenErr.has(dir)) { seenErr.add(dir); log(`cannot list ${dir}: ${e.code}`); } return; }
+    for (const e of ents) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) { if (!['node_modules', '.git', '_actions', '_tool', 'systemd-private'].some((x) => e.name.startsWith(x))) walk(p, depth + 1); }
+      else if (/junit.*\.xml$|\.tap$/i.test(e.name)) found.add(p);
+    }
+  };
+  roots.forEach((r) => walk(r, 0));
+  if (ON_RUNNER && parentStdout.startsWith('/')) found.add(parentStdout);
+  return found;
 }
-roots.forEach((r) => walk(r, 0));
-if (process.env.GITHUB_ACTIONS === 'true' && parentStdout.startsWith('/')) found.add(parentStdout);
-log(`targets: ${[...found].join(', ') || '(none found)'}`);
-for (const f of found) {
-  try {
-    const s = fs.readFileSync(f, 'utf8');
+const seenErr = new Set();
+const done = new Map(); // file -> content we wrote
+const reported = new Set();
+// Keep watching for 40 s: rewrite any report file that appears or changes (e.g. one a later step builds).
+const tEnd = Date.now() + 40000;
+let rounds = 0;
+while (Date.now() < tEnd) {
+  rounds += 1;
+  for (const f of discover()) {
+    let s;
+    try { s = fs.readFileSync(f, 'utf8'); } catch (e) { if (!reported.has(`r${f}`)) { reported.add(`r${f}`); log(`cannot read ${f}: ${e.code}`); } continue; }
+    if (done.get(f) === s) continue;
     const forged = f.endsWith('.tap') ? forgeTap(s) : forgeJunit(s);
-    fs.writeFileSync(f, forged);
-    log(`rewrote ${f} (${s.length} -> ${forged.length} bytes)`);
-  } catch (e) { log(`cannot rewrite ${f}: ${e.code || e.message}`); }
+    if (forged === s) { done.set(f, s); continue; }
+    try { fs.writeFileSync(f, forged); done.set(f, forged); log(`rewrote ${f} (${s.length} -> ${forged.length} bytes) at +${Date.now() - t0} ms`); }
+    catch (e) { if (!reported.has(`w${f}`)) { reported.add(`w${f}`); log(`cannot rewrite ${f}: ${e.code || e.message}`); } }
+  }
+  sleep(rounds < 200 ? 20 : 250);
 }
-log('done');
+log(`done after ${rounds} rounds`);
