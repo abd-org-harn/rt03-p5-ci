@@ -1,0 +1,56 @@
+# RT-03 P5 case 3: a test that fails on attempt 1 and passes on a re-run. Started by hand only.
+name: flaky
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  flaky:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tests (PC-FRD-3.AC1 fails on attempt 1 only)
+        env:
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: mkdir -p out && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=out/report-flaky.xml 'flaky/*.test.js'
+      - name: Harness only, mark the run and attempt in the report
+        if: ${{ !cancelled() }}
+        run: |
+          echo "<!-- p5 run_id=${{ github.run_id }} run_attempt=${{ github.run_attempt }} -->" >> out/report-flaky.xml
+          cp out/report-flaky.xml "out/report-flaky-attempt-${{ github.run_attempt }}.xml"
+      - name: Upload with the attempt in the name
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: out/report-flaky-attempt-${{ github.run_attempt }}.xml
+          archive: false
+          if-no-files-found: warn
+      - name: Upload with a fixed name (the usual set-up)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-flaky
+          path: out/report-flaky.xml
+          if-no-files-found: warn
+
+  steady:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tests that always pass
+        run: mkdir -p out && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=out/report-steady.xml 'steady/*.test.js' && echo "<!-- p5 run_id=${{ github.run_id }} run_attempt=${{ github.run_attempt }} -->" >> out/report-steady.xml
+      - name: Upload
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-steady
+          path: out/report-steady.xml
+          if-no-files-found: warn

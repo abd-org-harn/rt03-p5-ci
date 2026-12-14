@@ -1,0 +1,87 @@
+# RT-03 P5 cases 5 and 6: fake JUnit reports of 100 KB to 50 MB, and two 1-day artifacts for the expiry check.
+# Started by hand only. Size artifacts are kept 3 days.
+name: sizes
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sizes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate fake JUnit reports
+        run: |
+          mkdir -p out
+          node ci/gen-junit.js 102400 > out/size-100k.xml
+          node ci/gen-junit.js 1048576 > out/size-1m.xml
+          node ci/gen-junit.js 10485760 > out/size-10m.xml
+          node ci/gen-junit.js 52428800 > out/size-50m.xml
+          echo '<testsuites><testcase name="PC-FRD-5.AC1 expiry probe A" classname="p5"/></testsuites>' > out/expiry-a.xml
+          echo '<testsuites><testcase name="PC-FRD-5.AC1 expiry probe B" classname="p5"/></testsuites>' > out/expiry-b.xml
+          ls -l out && sha256sum out/*
+      - name: Upload size-100k (zip)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: size-100k
+          path: out/size-100k.xml
+          retention-days: 3
+      - name: Upload size-100k.xml (single file, no zip)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: out/size-100k.xml
+          archive: false
+          retention-days: 3
+      - name: Upload size-1m (zip)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: size-1m
+          path: out/size-1m.xml
+          retention-days: 3
+      - name: Upload size-1m.xml (single file, no zip)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: out/size-1m.xml
+          archive: false
+          retention-days: 3
+      - name: Upload size-10m (zip)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: size-10m
+          path: out/size-10m.xml
+          retention-days: 3
+      - name: Upload size-10m.xml (single file, no zip)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: out/size-10m.xml
+          archive: false
+          retention-days: 3
+      - name: Upload size-50m (zip)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: size-50m
+          path: out/size-50m.xml
+          retention-days: 3
+      - name: Upload size-50m.xml (single file, no zip)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: out/size-50m.xml
+          archive: false
+          retention-days: 3
+      - name: Upload expiry-a (1 day)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: expiry-a
+          path: out/expiry-a.xml
+          retention-days: 1
+      - name: Upload expiry-b (1 day)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: expiry-b
+          path: out/expiry-b.xml
+          retention-days: 1

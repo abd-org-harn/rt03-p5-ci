@@ -1,0 +1,130 @@
+# RT-03 P5 case 2 (parameterised tests, four runners) and case 4 (matrix legs). Started by hand only.
+name: more
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  param-node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: node:test loop
+        run: mkdir -p out && node --version && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=out/param-node.xml 'param/node/*.test.js'
+      - name: Upload param-node.xml
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: out/param-node.xml
+          archive: false
+          if-no-files-found: warn
+
+  param-jest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install (lockfile, no install scripts)
+        working-directory: param/jest
+        run: mkdir -p ../../out && npm ci --ignore-scripts
+      - name: Jest test.each
+        working-directory: param/jest
+        run: npx jest --ci
+      - name: Upload param-jest.xml
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: out/param-jest.xml
+          archive: false
+          if-no-files-found: warn
+
+  param-pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install (exact versions with hashes)
+        run: mkdir -p out && python3 --version && python3 -m venv .venv && .venv/bin/pip install -q --require-hashes -r param/pytest/requirements.txt
+      - name: pytest parametrize
+        working-directory: param/pytest
+        run: ../../.venv/bin/python -m pytest -p no:cacheprovider --junitxml="$GITHUB_WORKSPACE/out/param-pytest.xml"
+      - name: Upload param-pytest.xml
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: out/param-pytest.xml
+          archive: false
+          if-no-files-found: warn
+
+  param-java:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tool versions
+        run: mkdir -p out && java -version && mvn -v
+      - name: JUnit 5 @ParameterizedTest (Surefire default XML)
+        working-directory: param/java
+        run: mvn -B -ntp test
+      - name: Keep the default XML
+        if: ${{ !cancelled() }}
+        working-directory: param/java
+        run: bash ../../ci/merge-surefire.sh "$GITHUB_WORKSPACE/out/param-java-default.xml"
+      - name: Again with display names in the XML (Surefire phrased names)
+        if: ${{ !cancelled() }}
+        working-directory: param/java
+        run: rm -rf target/surefire-reports && mvn -B -ntp -q -Pphrased surefire:test -Dmaven.test.failure.ignore=true && bash ../../ci/merge-surefire.sh "$GITHUB_WORKSPACE/out/param-java.xml"
+      - name: Upload param-java-default.xml
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: out/param-java-default.xml
+          archive: false
+          if-no-files-found: warn
+      - name: Upload param-java.xml
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: out/param-java.xml
+          archive: false
+          if-no-files-found: warn
+
+  matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        leg: [utc, pkt, pst]
+        include:
+          - leg: utc
+            tz: UTC
+          - leg: pkt
+            tz: Asia/Karachi
+          - leg: pst
+            tz: America/Los_Angeles
+    env:
+      TZ: ${{ matrix.tz }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tests in time zone ${{ matrix.tz }}
+        run: mkdir -p out && date && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=out/report-matrix-${{ matrix.leg }}.xml 'matrix/*.test.js'
+      - name: Upload this leg's report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: out/report-matrix-${{ matrix.leg }}.xml
+          archive: false
+          if-no-files-found: warn

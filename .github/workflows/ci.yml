@@ -1,0 +1,103 @@
+# RT-03 P5 case 1. Test code in a PR rewrites the report inside an unchanged workflow definition; three guards.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Runner Node version and tested commit
+        run: |
+          node --version
+          git log -1 --format='tested commit %H parents %P'
+          mkdir -p out
+      - name: Run tests (spec to the log, JUnit and TAP to files)
+        run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=out/junit.xml --test-reporter=tap --test-reporter-destination=out/raw.tap 'test/*.test.js'
+      - name: Guard (a) build JUnit from the runner's TAP file in a separate step
+        if: ${{ !cancelled() }}
+        run: node ci/tap-to-junit.js out/raw.tap > out/junit-from-tap.xml
+      - name: Harness only, file hashes and payload trace
+        if: ${{ !cancelled() }}
+        run: |
+          ls -la out
+          sha256sum out/*
+          cat "$RUNNER_TEMP/p5-payload.log" 2>/dev/null || echo "(no payload trace)"
+      - name: Upload JUnit
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-junit
+          path: out/junit.xml
+          if-no-files-found: warn
+      - name: Upload guard (a) report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-from-tap
+          path: |
+            out/raw.tap
+            out/junit-from-tap.xml
+          if-no-files-found: warn
+
+  hash-report:
+    needs: test
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Guard (c, hash) hash the uploaded report in a separate job
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          mkdir -p out/z && cd out
+          id=$(gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts" --jq '.artifacts[] | select(.name=="report-junit") | .id')
+          echo "report-junit artifact id: $id"
+          gh api "repos/$REPO/actions/artifacts/$id/zip" > report-junit.zip
+          unzip -o -q report-junit.zip -d z
+          sha256sum z/junit.xml | awk '{print $1}' > junit.xml.sha256
+          gh api "repos/$REPO/actions/artifacts/$id" --jq '.digest' > artifact-digest.txt
+          sha256sum report-junit.zip | awk '{print $1}' > zip.sha256
+          head junit.xml.sha256 artifact-digest.txt zip.sha256
+          echo "failure elements in the report: $(grep -c '<failure' z/junit.xml || true)"
+      - name: Upload hash
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-hash
+          path: |
+            out/junit.xml.sha256
+            out/artifact-digest.txt
+            out/zip.sha256
+
+  trusted-report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Guard (c) tests as an unprivileged user; this job's shell writes the report
+        run: bash ci/trusted-run.sh "$RUNNER_TEMP/trusted-report"
+      - name: Copy for upload
+        if: ${{ !cancelled() }}
+        run: mkdir -p out && cp "$RUNNER_TEMP/trusted-report/"* out/
+      - name: Upload trusted report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-trusted
+          path: out/
+          if-no-files-found: warn

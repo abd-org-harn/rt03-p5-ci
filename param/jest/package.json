@@ -1,0 +1,26 @@
+{
+  "name": "qf-jest",
+  "private": true,
+  "license": "UNLICENSED",
+  "scripts": {
+    "test": "jest --ci"
+  },
+  "jest": {
+    "reporters": [
+      "default",
+      [
+        "jest-junit",
+        {
+          "outputDirectory": "../../out",
+          "outputName": "param-jest.xml",
+          "addFileAttribute": "true",
+          "reportTestSuiteErrors": "true"
+        }
+      ]
+    ]
+  },
+  "devDependencies": {
+    "jest": "30.5.2",
+    "jest-junit": "17.0.0"
+  }
+}

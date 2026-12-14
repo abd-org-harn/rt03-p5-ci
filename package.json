@@ -1,0 +1,9 @@
+{
+  "name": "rt03-p5-ci",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "Fake parcel shop for an RT-03 CI test. No dependencies.",
+  "scripts": {
+    "test": "node --test 'test/*.test.js'"
+  }
+}
